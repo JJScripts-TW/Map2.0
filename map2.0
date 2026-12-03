@@ -1,4 +1,4 @@
-/* JJ Neon Mapa v1.2 */
+/* JJ Neon Mapa v1.6 - outros jogadores em modo fantasma */
 (async function(){
 if(window.JJNeon){JJNeon.off();return;}
 const D=document,$$=(s,r)=>(r||D).querySelectorAll(s),mk=(t,i)=>{const e=D.createElement(t);if(i)e.id=i;return e;};
@@ -10,7 +10,7 @@ const get=async u=>{await new Promise(r=>setTimeout(r,220));return(await fetch(B
 const dom=h=>new DOMParser().parseFromString(h,'text/html');
 const auto=n=>{n=n.toLowerCase();return/def|apoio|sup/.test(n)?'def':/at[aqk]|off|ofen|full|nob/.test(n)?'atk':'ign';};
 const role=g=>cfg[g.id]||auto(g.name);
-let groups=[],all=[],marks=new Map(),none=[],sup=new Map(),showS=true,timer,view,mini,form;
+let groups=[],all=[],marks=new Map(),none=[],sup=new Map(),showS=true,timer,view,mini,form,sel=new Set(),selMode=false,oClick=null,selG='',myS=null,pn=new Map(),pnT=0,gm=+(localStorage.getItem('jjNeonGm')||2);
 const css=mk('style');css.textContent=`
 #jjn-p,#jjn-k{position:fixed;z-index:99999;overflow:auto;background:rgba(8,12,20,.94);border:1px solid #3ff;border-radius:10px;color:#dff;font:12px Verdana;padding:8px}
 #jjn-p{top:70px;right:8px;width:235px;max-height:60vh}
@@ -26,6 +26,11 @@ const css=mk('style');css.textContent=`
 .jjn-mix{filter:drop-shadow(0 0 2px #d7f) drop-shadow(0 0 6px #a0f)!important}
 .jjn-none{filter:drop-shadow(0 0 3px #fe0) drop-shadow(0 0 7px #f20)!important}
 .jjn-s{position:absolute;z-index:60;cursor:pointer;font-size:20px;line-height:1;padding:2px;animation:jjnS .45s infinite alternate}
+.jjn-sel{outline:2px dashed #fff!important;outline-offset:-3px}
+.jjn-ck{position:absolute;z-index:58;pointer-events:none;font-size:13px}
+#jjn-p button.on{background:#063;border-color:#7f7}
+.jjn-gh{filter:grayscale(1) brightness(.8) blur(.6px)!important;opacity:.45}
+.jjn-nm{position:absolute;z-index:57;pointer-events:none;font:bold 9px Verdana;color:#eee;text-align:center;text-shadow:0 0 2px #000,0 0 3px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jjn-b{position:absolute;z-index:55;pointer-events:none;font:bold 10px Verdana;color:#fff;background:#063;border:1px solid #7f7;border-radius:7px;padding:0 3px}
 @keyframes jjnS{from{transform:translate(0,0) rotate(-10deg);filter:drop-shadow(0 0 6px #f00)}to{transform:translate(0,-3px) scale(1.25) rotate(10deg);filter:drop-shadow(0 0 9px #29f)}}`;
 D.head.appendChild(css);
@@ -58,7 +63,7 @@ clearPaint();paint();render();
 function fail(t){say(t+'<br><button id="jjn-x">✖ Fechar</button>');P.querySelector('#jjn-x').onclick=off;}
 async function load(){
 try{
-say('Carregando...');groups=await loadGroups();all=await vils(0);
+myS=null;say('Carregando...');groups=await loadGroups();all=await vils(0);
 for(let i=0;i<groups.length;i++){say('Grupo '+(i+1)+'/'+groups.length);groups[i].v=await vils(groups[i].id);}
 try{await loadSup();}catch(e){}
 await get(OV+'prod');
@@ -68,16 +73,29 @@ compute();if(none.length)siren();
 }
 function pos(el,o){const l=parseInt(el.style.left),t=parseInt(el.style.top);o.style.left=(isNaN(l)?el.offsetLeft:l)+'px';o.style.top=(isNaN(t)?el.offsetTop:t)+'px';el.parentNode.appendChild(o);return o;}
 function paint(){
-const ids=new Set([...marks.keys(),...(showS?sup.keys():[])]);
+const ids=new Set([...marks.keys(),...(showS?sup.keys():[]),...sel]);
 ids.forEach(id=>{const el=D.getElementById('map_village_'+id);if(!el||el.dataset.jjn||!el.parentNode)return;el.dataset.jjn=1;
 const cls=marks.get(id),w=el.offsetWidth||53;if(cls)el.classList.add('jjn-'+cls);
+if(sel.has(id)){el.classList.add('jjn-sel');const c=pos(el,mk('div'));c.className='jjn-ck';c.textContent='✅';c.style.left=parseInt(c.style.left)+w-16+'px';}
 if(cls=='none'){const s=pos(el,mk('div'));s.className='jjn-s';s.textContent='🚨';s.style.left=parseInt(s.style.left)+w/2-12+'px';
-'mousedown mouseup touchstart touchend pointerdown pointerup click'.split(' ').forEach(ev=>s.addEventListener(ev,e=>{e.stopPropagation();if(ev=='click'){e.preventDefault();pick(id);}}));}
+'mousedown mouseup touchstart touchend pointerdown pointerup click'.split(' ').forEach(ev=>s.addEventListener(ev,e=>{e.stopPropagation();if(ev=='click'){e.preventDefault();selMode?dbl(id):pick(id);}}));}
 if(showS&&sup.has(id)){const b=pos(el,mk('div'));b.className='jjn-b';b.textContent='🛡'+sup.get(id);b.style.top=parseInt(b.style.top)+(el.offsetHeight||38)-14+'px';}});
+ghost();
+}
+function pname(id){
+if(!pn.has(id)&&Date.now()-pnT>1500&&window.TWMap&&TWMap.villages){pnT=Date.now();for(const k in TWMap.villages){const v=TWMap.villages[k];if(v&&v.id){const o=v.owner,p=TWMap.players&&TWMap.players[o];pn.set(+v.id,!o||o=='0'?'':p?p.name:null);}}}
+return pn.has(id)?pn.get(id):null;
+}
+function ghost(){
+if(!gm||!all.length)return;const my=myS||(myS=new Set(all.map(v=>v.id)));
+$$('img[id^="map_village_"]').forEach(el=>{if(!el.parentNode)return;const id=+el.id.slice(12);if(!id||my.has(id))return;
+if(!el.dataset.jjg){el.dataset.jjg=1;el.classList.add('jjn-gh');}
+if(gm==2&&!el.dataset.jjl){const n=pname(id);if(n===null)return;el.dataset.jjl=1;if(n){const t=pos(el,mk('div'));t.className='jjn-nm';t.textContent=n;t.style.width=(el.offsetWidth||53)+'px';t.style.top=parseInt(t.style.top)-2+'px';}}});
 }
 function clearPaint(){
-$$('[data-jjn]').forEach(e=>{e.classList.remove('jjn-atk','jjn-def','jjn-mix','jjn-none');delete e.dataset.jjn;});
-$$('.jjn-s,.jjn-b').forEach(e=>e.remove());
+$$('[data-jjg],[data-jjl]').forEach(e=>{e.classList.remove('jjn-gh');delete e.dataset.jjg;delete e.dataset.jjl;});
+$$('[data-jjn]').forEach(e=>{e.classList.remove('jjn-atk','jjn-def','jjn-mix','jjn-none','jjn-sel');delete e.dataset.jjn;});
+$$('.jjn-s,.jjn-b,.jjn-ck,.jjn-nm').forEach(e=>e.remove());
 }
 function siren(){try{const C=new(window.AudioContext||webkitAudioContext)(),o=C.createOscillator(),g=C.createGain(),t=C.currentTime,f=o.frequency;
 o.type='sawtooth';g.gain.value=.07;o.connect(g);g.connect(C.destination);
@@ -87,9 +105,9 @@ async function getForm(){
 if(form)return form;
 const sel=dom(await get(OV.replace('group=0&','')+'groups&type=static&group=0')).querySelector('select[name="selected_group"]'),f=sel&&sel.closest('form');
 if(!f)throw Error('sem form de grupos');
-const hid=[...$$('input[type=hidden]',f)].map(i=>[i.name,i.value]),btn=f.querySelector('[name="add_to_group"]');
+const hid=[...$$('input[type=hidden]',f)].map(i=>[i.name,i.value]),btn=f.querySelector('[name="add_to_group"]'),rb=f.querySelector('[name="remove_from_group"]');
 let act=f.getAttribute('action');if(!/[?&]h=/.test(act)&&!hid.some(h=>h[0]=='h'))act+='&h='+game_data.csrf;
-return form={act,hid,btn:btn&&btn.value||'1',opts:[...sel.options].filter(o=>+o.value>0).map(o=>({id:+o.value,name:o.textContent.trim()}))};
+return form={act,hid,btn:btn&&btn.value||'1',rb:rb&&rb.value||'1',opts:[...sel.options].filter(o=>+o.value>0).map(o=>({id:+o.value,name:o.textContent.trim()}))};
 }
 async function pick(id){
 if(D.getElementById('jjn-k'))return;
@@ -110,6 +128,31 @@ if(g.v.some(x=>x.id==id)){compute();msg(v.name+' → '+g.name);}else msg('Falhou
 });
 }catch(e){K.innerHTML='Erro: '+e.message;setTimeout(()=>K.remove(),3000);}
 }
+function refresh(){clearPaint();paint();render();}
+let last={id:0,t:0};
+function dbl(id){const n=Date.now();if(last.id==id&&n-last.t<2000){last={id:0,t:0};tog(id);}else last={id,t:n};}
+function tog(id){sel.has(id)?sel.delete(id):sel.add(id);refresh();}
+function setMode(onn){
+const h=window.TWMap&&TWMap.mapHandler;if(!h)return msg('Mapa não encontrado.',1);
+if(onn&&!oClick){oClick=h.onClick;h.onClick=function(x,y){const v=all.find(a=>a.x==x&&a.y==y);if(v)dbl(v.id);return false;};}
+if(!onn&&oClick){h.onClick=oClick;oClick=null;}
+selMode=onn;render();
+}
+async function post(f,gid,ids,rem){const fd=new URLSearchParams(f.hid);ids.forEach(id=>fd.append('village_ids[]',id));fd.append('selected_group',gid);fd.append(rem?'remove_from_group':'add_to_group',rem?f.rb:f.btn);await fetch(f.act,{method:'POST',body:fd});await new Promise(r=>setTimeout(r,250));}
+async function bulk(mode){
+const gid=+selG;if(!gid||!sel.size)return msg('Escolha o grupo.',1);
+try{
+say('Salvando '+sel.size+' aldeias...');
+const f=await getForm(),ids=[...sel],touched=new Set([gid]);
+if(mode==2)for(const o of f.opts){if(o.id==gid)continue;const g=groups.find(x=>x.id==o.id),inIt=ids.filter(id=>g&&(g.v||[]).some(v=>v.id==id));if(inIt.length){await post(f,o.id,inIt,1);touched.add(o.id);}}
+await post(f,gid,ids,mode==1);
+for(const t of touched){let g=groups.find(x=>x.id==t);if(!g){const o=f.opts.find(o=>o.id==t);groups.push(g={id:t,name:o?o.name:'Grupo'});}g.v=await vils(t);}
+await get(OV+'prod');
+const g=groups.find(x=>x.id==gid),ok=ids.filter(id=>(mode==1)!=g.v.some(x=>x.id==id)).length;
+msg(ok+' de '+ids.length+(mode==1?' tiradas de ':mode==2?' movidas para ':' colocadas em ')+g.name,ok<ids.length);
+sel.clear();compute();
+}catch(e){msg('Erro: '+e.message,1);render();}
+}
 function go(x,y){window.TWMap&&TWMap.focus?TWMap.focus(x,y):location.href=B+'&screen=map#'+x+';'+y;}
 const on=(s,f)=>{const e=P.querySelector(s);if(e)e.onclick=f;};
 function render(){
@@ -121,17 +164,33 @@ say('<div class="y">Cor de cada grupo:</div>'+groups.map(g=>`<div>${g.name} (${(
 $$('select',P).forEach(s=>s.onchange=()=>{cfg[s.dataset.g]=s.value;});
 on('#jjn-ok',()=>{localStorage.setItem(CK,JSON.stringify(cfg));view=0;compute();});
 }else{
+const nm=id=>(all.find(a=>a.id==id)||{name:id}).name;
+let sb='';
+if(sel.size){
+if(!form&&!render.busy){render.busy=1;getForm().then(()=>{render.busy=0;render();}).catch(e=>msg('Erro: '+e.message,1));}
+const opts=form?form.opts.map(o=>`<option value="${o.id}"${selG==o.id?' selected':''}>${o.name}</option>`).join(''):'';
+sb=`<div class="y" style="margin-top:6px">✅ Selecionadas: ${sel.size}</div><div style="max-height:120px;overflow:auto">${[...sel].map(id=>`<a data-s="${id}">✖ ${nm(id)}</a>`).join('')}</div>
+<select id="jjn-gs"><option value="">— escolha o grupo —</option>${opts}</select>
+<button id="jjn-mv">🔁 Mover pro grupo</button><button id="jjn-add">➕ Pôr no grupo</button><button id="jjn-rem">➖ Tirar do grupo</button><button id="jjn-clr">Limpar</button>`;}
 say(`<div class="r">🟥 Ataque: ${n.atk}</div><div class="c">🟦 Defesa: ${n.def}</div>${n.mix?`<div>🟪 Nos dois: ${n.mix}</div>`:''}
 <div class="g" id="jjn-sp">🛡 Com apoio seu: ${sup.size} ${showS?'(ocultar)':'(mostrar)'}</div>
-<div class="y">🚨 Sem grupo: ${none.length}</div>${none.map((v,i)=>`<a data-i="${i}">🚨 ${v.name}</a>`).join('')}
-<div style="margin-top:6px;text-align:center"><button id="jjn-c">⚙ Grupos</button><button id="jjn-r">🔄</button>${none.length?'<button id="jjn-snd">🔊</button>':''}<button id="jjn-x">✖</button></div>`);
-$$('a[data-i]',P).forEach(a=>a.onclick=()=>{const v=none[+a.dataset.i];go(v.x,v.y);pick(v.id);});
-on('#jjn-sp',()=>{showS=!showS;clearPaint();paint();render();});
+<div class="y">🚨 Sem grupo: ${none.length}</div>
+<button id="jjn-m" class="${selMode?'on':''}">🖱 Selecionar no mapa: ${selMode?'LIGADO':'DESLIGADO'}</button>${none.length?'<button id="jjn-all">➕ Todas sem grupo</button>':''}
+${sb}
+<button id="jjn-gm">👻 Outros: ${['Normal','Fantasma','Fantasma + nome'][gm]}</button>
+<div style="margin-top:6px;text-align:center"><button id="jjn-c">⚙ Cores</button><button id="jjn-r">🔄</button>${none.length?'<button id="jjn-snd">🔊</button>':''}<button id="jjn-x">✖</button></div>`);
+$$('a[data-s]',P).forEach(a=>a.onclick=()=>tog(+a.dataset.s));
+const gs=P.querySelector('#jjn-gs');if(gs)gs.onchange=()=>{selG=gs.value;};
+on('#jjn-m',()=>setMode(!selMode));
+on('#jjn-gm',()=>{gm=gm?gm-1:2;localStorage.setItem('jjNeonGm',gm);refresh();});
+on('#jjn-all',()=>{none.forEach(v=>sel.add(v.id));refresh();});
+on('#jjn-mv',()=>bulk(2));on('#jjn-add',()=>bulk(0));on('#jjn-rem',()=>bulk(1));on('#jjn-clr',()=>{sel.clear();refresh();});
+on('#jjn-sp',()=>{showS=!showS;refresh();});
 on('#jjn-c',()=>{view='cfg';render();});on('#jjn-r',load);on('#jjn-snd',siren);on('#jjn-x',off);
 }
 on('.t',()=>{mini=1;render();});
 }
-function off(){clearInterval(timer);const k=D.getElementById('jjn-k');if(k)k.remove();clearPaint();P.remove();css.remove();delete window.JJNeon;msg('JJ Neon desligado.');}
+function off(){clearInterval(timer);if(oClick)setMode(false);const k=D.getElementById('jjn-k');if(k)k.remove();clearPaint();P.remove();css.remove();delete window.JJNeon;msg('JJ Neon desligado.');}
 window.JJNeon={off};
 timer=setInterval(paint,600);
 load();
